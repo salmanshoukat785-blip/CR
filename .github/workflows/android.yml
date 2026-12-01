@@ -1,0 +1,62 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip project if a .zip was uploaded
+        run: |
+          z=$(find . -maxdepth 2 -iname "*.zip" -not -path "./.git/*" | head -n 1)
+          if [ -n "$z" ]; then
+            echo "Found zip: $z"
+            mkdir -p _src
+            unzip -q -o "$z" -d _src
+          fi
+
+      - name: Find project folder
+        id: find
+        run: |
+          f=$(find . -name settings.gradle.kts -not -path "./.git/*" | head -n 1)
+          if [ -z "$f" ]; then echo "settings.gradle.kts not found"; exit 1; fi
+          echo "Project: $f"
+          echo "dir=$(dirname "$f")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: 8.7
+
+      - name: Build debug APK
+        working-directory: ${{ steps.find.outputs.dir }}
+        run: gradle --no-daemon assembleDebug
+
+      - name: Rename APK
+        run: |
+          mkdir -p dist
+          cp "$(find . -path '*outputs/apk/debug/*.apk' | head -n 1)" dist/CaseReportProcessor.apk
+
+      - name: Upload APK (Actions artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: CaseReportProcessor-apk
+          path: dist/CaseReportProcessor.apk
+
+      - name: Publish APK as Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Build ${{ github.run_number }}
+          files: dist/CaseReportProcessor.apk
